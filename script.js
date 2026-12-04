@@ -266,3 +266,78 @@ async function checkURL() {
     }
 
 }
+// ==========================================
+// MATRIX BACKGROUND
+// ==========================================
+
+const matrixCanvas = document.createElement("canvas");
+const matrixContext = matrixCanvas.getContext("2d");
+
+matrixCanvas.id = "matrix-background";
+
+matrixCanvas.style.position = "fixed";
+matrixCanvas.style.top = "0";
+matrixCanvas.style.left = "0";
+matrixCanvas.style.width = "100%";
+matrixCanvas.style.height = "100%";
+matrixCanvas.style.zIndex = "-1";
+matrixCanvas.style.pointerEvents = "none";
+
+document.body.prepend(matrixCanvas);
+
+const matrixCharacters = "0123456789ABCDEF";
+const matrixFontSize = 16;
+
+let matrixColumns = 0;
+let matrixDrops = [];
+
+function resizeMatrix() {
+    matrixCanvas.width = window.innerWidth;
+    matrixCanvas.height = window.innerHeight;
+
+    matrixColumns = Math.floor(
+        matrixCanvas.width / matrixFontSize
+    );
+
+    matrixDrops = Array(matrixColumns).fill(1);
+}
+
+function drawMatrix() {
+    matrixContext.fillStyle = "rgba(3, 6, 5, 0.12)";
+    matrixContext.fillRect(
+        0, 0,
+        matrixCanvas.width,
+        matrixCanvas.height
+    );
+
+    matrixContext.fillStyle = "#00ff88";
+    matrixContext.font = matrixFontSize + "px monospace";
+
+    for (let i = 0; i < matrixDrops.length; i++) {
+
+        const character = matrixCharacters[
+            Math.floor(Math.random() * matrixCharacters.length)
+        ];
+
+        matrixContext.fillText(
+            character,
+            i * matrixFontSize,
+            matrixDrops[i] * matrixFontSize
+        );
+
+        if (
+            matrixDrops[i] * matrixFontSize > matrixCanvas.height &&
+            Math.random() > 0.975
+        ) {
+            matrixDrops[i] = 0;
+        }
+
+        matrixDrops[i]++;
+    }
+}
+
+resizeMatrix();
+
+window.addEventListener("resize", resizeMatrix);
+
+setInterval(drawMatrix, 50);

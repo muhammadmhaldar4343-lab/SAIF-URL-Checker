@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 
@@ -5,79 +6,123 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>SAIF//URL Security System</title>
+    <title>CYBERLAB // URL INTELLIGENCE</title>
 
     <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
+<canvas id="matrix"></canvas>
 
-    <div class="scan-lines"></div>
+    <!-- HEADER -->
 
     <header>
 
-        <div class="top-bar">
-            <span>SAIFAIR 2026</span>
-            <span>CYBERSECURITY DIVISION</span>
-            <span class="status">● SYSTEM ONLINE</span>
+        <div class="brand">
+            <h1>CYBERLAB<span>.</span></h1>
+            <p>UNKNOWN SYSTEM // SECURITY INTELLIGENCE</p>
         </div>
 
-        <h1>URL SECURITY SYSTEM</h1>
-
-        <p class="subtitle">
-            SECURITY & INNOVATION FAIR 2026
-        </p>
-
-        <div class="line"></div>
+        <div class="system-indicator">
+            <span class="status-dot"></span>
+            SYSTEM ONLINE
+        </div>
 
     </header>
 
 
     <main>
 
-        <!-- URL VERIFICATION -->
+        <!-- SYSTEM BANNER -->
 
-        <section class="panel">
+        <section class="system-banner">
 
-            <div class="section-title">
-                <span>01</span>
-                URL VERIFICATION
+            <div>
+                <span class="eyebrow">SECURITY OPERATIONS // MODULE_03</span>
+
+                <h2>URL INTELLIGENCE.</h2>
+
+                <p>
+                    Analyze external URLs. Identify suspicious activity.
+                    Examine potential security threats.
+                </p>
             </div>
 
+            <div class="classification">
+                <span>ACCESS LEVEL</span>
+                <strong>AUTHORIZED</strong>
+            </div>
+
+        </section>
+
+
+        <!-- SYSTEM LOG -->
+
+        <section class="terminal-panel">
+
+            <div class="terminal-heading">
+                <span>LIVE SYSTEM LOG</span>
+                <span class="live-label">● LIVE</span>
+            </div>
+
+            <div id="system-log">
+                <p>> URL INTELLIGENCE MODULE INITIALIZED</p>
+                <p>> VIRUSTOTAL CONNECTION READY</p>
+                <p>> AI ANALYSIS ENGINE ENABLED</p>
+                <p>> AWAITING USER COMMAND...</p>
+            </div>
+
+        </section>
+
+
+        <!-- URL INPUT -->
+
+        <section class="url-panel">
+
+            <span class="eyebrow">MODULE_03 // INPUT TERMINAL</span>
+
+            <h2>URL SECURITY SCAN</h2>
+
             <p class="description">
-                Enter a URL below to analyze its security status.
+                Enter a URL to initiate threat intelligence analysis.
+                The system will examine available security information.
             </p>
 
-            <div class="url-box">
+            <div class="url-input">
 
                 <input
                     type="url"
                     id="urlInput"
                     placeholder="https://example.com"
+                    autocomplete="url"
                 >
 
-                <button onclick="checkURL()">
-                    SCAN URL
-                </button>
-
             </div>
+
+            <button id="scan-button" onclick="checkURL()">
+                INITIATE SECURITY SCAN →
+            </button>
 
         </section>
 
 
         <!-- RESULTS -->
 
-        <section class="panel">
+        <section class="results-section">
 
-            <div class="section-title">
-                <span>02</span>
-                SECURITY ANALYSIS
+            <div class="section-heading">
+                <div>
+                    <span class="eyebrow">THREAT INTELLIGENCE // 001</span>
+                    <h2>SCAN RESULTS</h2>
+                </div>
+
+                <span class="module-count">ANALYSIS REPORT</span>
             </div>
 
-            <div id="result">
+            <div id="result" class="results">
 
                 <div class="waiting">
-                    AWAITING URL INPUT...
+                    > AWAITING URL INPUT...
                 </div>
 
             </div>
@@ -87,59 +132,22 @@
 
         <!-- SYSTEM INFORMATION -->
 
-        <section class="panel">
-
-            <div class="section-title">
-                <span>03</span>
-                SYSTEM INFORMATION
-            </div>
-
-            <div class="info-grid">
-
-                <div>
-                    <span class="label">ENGINE</span>
-                    <span>VirusTotal</span>
-                </div>
-
-                <div>
-                    <span class="label">AI ANALYSIS</span>
-                    <span>ENABLED</span>
-                </div>
-
-                <div>
-                    <span class="label">STATUS</span>
-                    <span class="online">OPERATIONAL</span>
-                </div>
-
-                <div>
-                    <span class="label">SYSTEM</span>
-                    <span>SAIFAIR URL CHECKER</span>
-                </div>
-
-            </div>
-
+        <section class="bottom-status">
+            <span>CYBERLAB CORE // V1.0</span>
+            <span>THREAT DATABASE: VIRUSTOTAL</span>
+            <span>AI ENGINE: ENABLED</span>
+            <span>MODULE: 003</span>
         </section>
 
     </main>
 
 
     <footer>
-
-        <div class="line"></div>
-
-        <p>
-            SAIF 2026 // URL SECURITY SYSTEM
-        </p>
-
-        <p class="footer-small">&copy;
-            SECURITY & INNOVATION FAIR • CYBERSECURITY PROJECT // MADE BY MUHAMMAD, AND ARNAV
-        </p>
-
+        CYBERLAB // SECURITY THROUGH KNOWLEDGE
     </footer>
 
 
     <script src="script.js"></script>
 
 </body>
-
 </html>
