@@ -1,45 +1,206 @@
+
 const express = require("express");
 const axios = require("axios");
-const OpenAI = require("openai");
+const dns = require("dns").promises;
 const serverless = require("serverless-http");
 
 const app = express();
 const router = express.Router();
 
-app.use(express.json());
+app.use(express.json({ limit: "10kb" }));
 app.use("/api/", router);
 
-const client = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY
-});
-
 const VIRUSTOTAL_API_KEY = process.env.VIRUSTOTAL_API_KEY;
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
+
+// =====================================
+// GENERATE AI EXPLANATION
+// =====================================
+
+async function generateAIResponse(prompt) {
+
+    if (!OPENROUTER_API_KEY) {
+        throw new Error("OpenRouter API key is missing.");
+    }
+
+    const response = await axios.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        {
+            model: "openrouter/free",
+            messages: [
+                {
+                    role: "user",
+                    content: prompt
+                }
+            ]
+        },
+        {
+            headers: {
+                "Authorization": `Bearer ${OPENROUTER_API_KEY}`,
+                "Content-Type": "application/json"
+            },
+            timeout: 20000
+        }
+    );
+
+    const content = response.data?.choices?.[0]?.message?.content;
+
+    if (typeof content !== "string" || !content.trim()) {
+        throw new Error("AI returned an empty response.");
+    }
+
+    return content.trim();
+}
 
 
 // =====================================
-// VERIFY URL
+// VALIDATE URL
+// =====================================
+
+function validateURL(value) {
+
+    if (typeof value !== "string" || !value.trim()) {
+        return {
+            valid: false,
+            message: "A URL is required."
+        };
+    }
+
+    const cleanUrl = value.trim();
+
+    if (cleanUrl.length > 2048) {
+        return {
+            valid: false,
+            message: "URL is too long."
+        };
+    }
+
+    try {
+
+        const parsedURL = new URL(cleanUrl);
+
+        if (
+            !["http:", "https:"].includes(parsedURL.protocol) ||
+            !parsedURL.hostname ||
+            parsedURL.username ||
+            parsedURL.password
+        ) {
+            throw new Error("Unsupported URL.");
+        }
+
+        return {
+            valid: true,
+            cleanUrl,
+            parsedURL
+        };
+
+    } catch {
+
+        return {
+            valid: false,
+            message: "Invalid URL. Enter a valid HTTP or HTTPS address."
+        };
+
+    }
+}
+
+
+// =====================================
+// INVALID URL RESPONSE
+// =====================================
+
+function invalidURLResponse(res, riskLevel, explanation) {
+
+    return res.json({
+        completed: true,
+        invalidUrl: true,
+        riskLevel,
+        riskScore: 0,
+        result: `Risk Level:
+${riskLevel}
+
+Explanation:
+${explanation}
+
+Security Findings:
+The URL could not proceed to a VirusTotal security analysis.
+
+Recommendation:
+Check the spelling and verify the website address before continuing.`
+    });
+
+}
+
+
+// =====================================
+// START URL ANALYSIS
 // =====================================
 
 router.post("/analyze-url", async (req, res) => {
 
     try {
 
-        const { url } = req.body;
+        const validation = validateURL(req.body?.url);
 
-        if (!url) {
+        if (!validation.valid) {
             return res.status(400).json({
-                error: "URL is required."
+                error: validation.message
             });
+        }
+
+        const { cleanUrl, parsedURL } = validation;
+
+        if (!VIRUSTOTAL_API_KEY) {
+            return res.status(503).json({
+                error: "VirusTotal API configuration is unavailable."
+            });
+        }
+
+        // =====================================
+        // DNS CHECK
+        // =====================================
+
+        console.log("DNS CHECK RUNNING:", parsedURL.hostname);
+
+        try {
+
+            await dns.lookup(parsedURL.hostname);
+
+        } catch (error) {
+
+            console.error("DNS CHECK ERROR:", error.code);
+
+            if (error.code === "ENOTFOUND") {
+
+                return invalidURLResponse(
+                    res,
+                    "Domain Not Found",
+                    `The domain "${parsedURL.hostname}" could not be found through DNS.`
+                );
+
+            }
+
+            // A temporary DNS issue does not automatically
+            // mean that the domain does not exist.
+
+            if (error.code !== "EAI_AGAIN") {
+                return res.status(503).json({
+                    error: "Unable to complete the DNS check."
+                });
+            }
+
+            console.log("Temporary DNS issue. Continuing with VirusTotal.");
+
         }
 
 
         // =====================================
-        // 1. SEND URL TO VIRUSTOTAL
+        // SUBMIT URL TO VIRUSTOTAL
         // =====================================
 
         const formData = new URLSearchParams();
 
-        formData.append("url", url);
+        formData.append("url", cleanUrl);
 
         const scanResponse = await axios.post(
             "https://www.virustotal.com/api/v3/urls",
@@ -48,67 +209,108 @@ router.post("/analyze-url", async (req, res) => {
                 headers: {
                     "x-apikey": VIRUSTOTAL_API_KEY,
                     "Content-Type": "application/x-www-form-urlencoded"
-                }
+                },
+                timeout: 20000
             }
         );
 
-        const analysisId =
-            scanResponse.data.data.id;
+        const analysisId = scanResponse.data?.data?.id;
+
+        if (!analysisId) {
+            throw new Error("VirusTotal did not return an analysis ID.");
+        }
+
+        return res.json({
+            analysisId,
+            status: "queued"
+        });
+
+    } catch (error) {
+
+        console.error("START ANALYSIS ERROR:", error.response?.data || error.message);
+
+        return res.status(500).json({
+            error: "Unable to start URL analysis. Please try again."
+        });
+
+    }
+
+});
 
 
-        // =====================================
-        // 2. WAIT FOR VIRUSTOTAL
-        // =====================================
+// =====================================
+// CHECK VIRUSTOTAL ANALYSIS
+// =====================================
 
-        let analysis;
-        let analysisCompleted = false;
+router.get("/analysis/:analysisId", async (req, res) => {
 
-        for (let i = 0; i < 5; i++) {
+    try {
 
-            await new Promise(resolve =>
-                setTimeout(resolve, 4000)
-            );
+        const { analysisId } = req.params;
 
-            const analysisResponse = await axios.get(
-                `https://www.virustotal.com/api/v3/analyses/${analysisId}`,
-                {
-                    headers: {
-                        "x-apikey": VIRUSTOTAL_API_KEY
-                    }
-                }
-            );
+        if (
+            typeof analysisId !== "string" ||
+            !/^[A-Za-z0-9_-]{1,250}$/.test(analysisId)
+        ) {
+            return res.status(400).json({
+                error: "Invalid analysis ID."
+            });
+        }
 
-            analysis = analysisResponse.data.data;
-
-            if (analysis.attributes.status === "completed") {
-                analysisCompleted = true;
-                break;
-            }
+        if (!VIRUSTOTAL_API_KEY) {
+            return res.status(503).json({
+                error: "VirusTotal API configuration is unavailable."
+            });
         }
 
 
         // =====================================
-        // 3. SECURITY STATISTICS
+        // FETCH VIRUSTOTAL ANALYSIS
         // =====================================
 
-        const stats =
-            analysis?.attributes?.stats || {};
+        const analysisResponse = await axios.get(
+            `https://www.virustotal.com/api/v3/analyses/${encodeURIComponent(analysisId)}`,
+            {
+                headers: {
+                    "x-apikey": VIRUSTOTAL_API_KEY
+                },
+                timeout: 15000
+            }
+        );
 
-        const malicious =
-            stats.malicious || 0;
+        const analysis = analysisResponse.data?.data;
 
-        const suspicious =
-            stats.suspicious || 0;
-
-        const harmless =
-            stats.harmless || 0;
-
-        const undetected =
-            stats.undetected || 0;
+        const status = analysis?.attributes?.status || "unknown";
 
 
         // =====================================
-        // 4. OUR RISK SCORE
+        // STILL PROCESSING
+        // =====================================
+
+        if (status !== "completed") {
+
+            return res.json({
+                completed: false,
+                status
+            });
+
+        }
+
+
+        // =====================================
+        // SECURITY STATISTICS
+        // =====================================
+
+        const stats = analysis?.attributes?.stats || {};
+
+        const malicious = Number(stats.malicious) || 0;
+        const suspicious = Number(stats.suspicious) || 0;
+        const harmless = Number(stats.harmless) || 0;
+        const undetected = Number(stats.undetected) || 0;
+
+
+        // =====================================
+        // APPLICATION RISK SCORE
         // =====================================
 
         let riskScore = 0;
@@ -122,10 +324,7 @@ router.post("/analyze-url", async (req, res) => {
 
         let riskLevel;
 
-        if (!analysisCompleted) {
-            riskLevel = "Analysis In Progress";
-        }
-        else if (riskScore >= 60) {
+        if (riskScore >= 60) {
             riskLevel = "Potentially Malicious";
         }
         else if (riskScore >= 20) {
@@ -136,137 +335,136 @@ router.post("/analyze-url", async (req, res) => {
         }
 
 
+        // =====================================
+        // BUILD FINDINGS
+        // =====================================
+
         const findings = `
 VirusTotal results:
 
 Risk Level: ${riskLevel}
 
-Our Risk Score:
-${
-    analysisCompleted
-        ? `${riskScore}/100`
-        : "Not available yet"
-}
+Our Risk Score: ${riskScore}/100
 
-Malicious detections:
-${malicious}
+Malicious detections: ${malicious}
 
-Suspicious detections:
-${suspicious}
+Suspicious detections: ${suspicious}
 
-Harmless detections:
-${harmless}
+Harmless detections: ${harmless}
 
-Undetected:
-${undetected}
+Undetected: ${undetected}
 
-Analysis status:
-${analysis?.attributes?.status || "unknown"}
+Analysis status: ${status}
 
-Analysis completed:
-${analysisCompleted}
+Analysis completed: true
 `;
 
 
         // =====================================
-        // 5. OPENAI EXPLANATION
+        // GENERATE AI EXPLANATION
         // =====================================
 
         const prompt = `
 You are a cybersecurity URL-analysis assistant.
 
-Analyze the URL using ONLY the VirusTotal
-security findings provided below.
+Analyze ONLY the completed VirusTotal findings below.
 
-URL:
-${url}
-
-VirusTotal findings:
 ${findings}
 
-Give the result in this format:
+Return your answer using ONLY these three headings:
 
-Risk Level:
 Explanation:
 Security Findings:
 Recommendation:
 
-Important rules:
+Rules:
 
 - Do not invent security results.
-- The Risk Level shown in the VirusTotal findings
-  is calculated by the application.
-- Copy that Risk Level exactly into the
-  "Risk Level:" section.
-- Do not replace it with another risk level.
+- Do not change or calculate another risk score.
+- Do not include a Risk Level heading.
 - Do not claim a URL is definitely safe.
-- Explain that VirusTotal results are evidence,
-  not an absolute guarantee of safety.
-- If malicious detections are greater than 0,
-  clearly mention that.
-- If suspicious detections are greater than 0,
-  clearly mention that.
-- If the analysis is not completed, clearly state:
-  "VirusTotal analysis is still in progress."
-- The application calculates its own custom risk
-  score using the VirusTotal findings.
-- The risk score is NOT a VirusTotal score.
-- When mentioning the score, call it
-  "Our Risk Score" or "Application Risk Score".
-- Do not claim VirusTotal calculated the score.
-- Do not present partial results as final results.
+- Explain that security detections are evidence, not a guarantee.
+- Clearly mention malicious detections when greater than zero.
+- Clearly mention suspicious detections when greater than zero.
+- Call the score "Application Risk Score".
+- Never claim VirusTotal calculated our custom score.
+- Keep the explanation clear and understandable.
 `;
 
 
-        const response =
-            await client.responses.create({
-                model: "gpt-6-luna",
-                input: prompt
-            });
+        let aiResult;
+
+        try {
+
+            aiResult = await generateAIResponse(prompt);
+
+        } catch (aiError) {
+
+            console.error("OPENROUTER ERROR:", aiError.message);
+
+            aiResult = `
+Explanation:
+The VirusTotal analysis completed successfully. The application calculated its risk score using the available security detections.
+
+Security Findings:
+Malicious detections: ${malicious}
+Suspicious detections: ${suspicious}
+Harmless detections: ${harmless}
+Undetected: ${undetected}
+
+Recommendation:
+Treat the results as security evidence rather than a guarantee. Exercise caution when visiting unfamiliar websites.
+`;
+
+        }
 
 
         // =====================================
-        // 6. SEND RESULT TO FRONTEND
+        // BUILD FINAL RESULT
         // =====================================
 
-        res.json({
+        const finalResult = `
+Risk Level:
+${riskLevel}
 
-            result: response.output_text,
+${aiResult}
+`;
 
-            riskLevel: riskLevel,
 
-            riskScore:
-                analysisCompleted
-                    ? riskScore
-                    : null,
+        // =====================================
+        // SEND COMPLETED RESULT
+        // =====================================
+
+        return res.json({
+
+            completed: true,
+
+            result: finalResult,
+
+            riskLevel,
+
+            riskScore,
 
             virusTotal: {
-
                 malicious,
                 suspicious,
                 harmless,
                 undetected,
-
-                status:
-                    analysis?.attributes?.status ||
-                    "unknown"
-
+                status
             }
 
         });
 
-    }
+    } catch (error) {
 
-    catch (error) {
+        console.error("ANALYSIS CHECK ERROR:", error.response?.data || error.message);
 
-        console.error("FULL ERROR:", error);
-
-        res.status(500).json({
-            error:
-                error.message ||
-                "URL security analysis failed."
+        return res.status(500).json({
+            error: "Unable to retrieve the analysis. Please try again."
         });
+
     }
+
 });
 
 
